@@ -20,7 +20,7 @@ jobs:
             echo "SRC=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
           else
             mkdir -p "$RUNNER_TEMP/src"
-            unzip -q AnimePlanner-v3.zip -d "$RUNNER_TEMP/src"
+            unzip -q .github/workflows/AnimePlanner-v3.zip -d "$RUNNER_TEMP/src"
             echo "SRC=$RUNNER_TEMP/src" >> "$GITHUB_ENV"
           fi
       - name: Build
