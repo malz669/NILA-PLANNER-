@@ -3,13 +3,16 @@ name: Build APK
 on:
   workflow_dispatch:
   push:
-    branches: [main, master]
+    tags: ['v*']
+    branches: ['**']
   pull_request:
 
-# Batalkan build lama kalau ada push baru di branch yang sama
 concurrency:
   group: build-${{ github.ref }}
   cancel-in-progress: true
+
+permissions:
+  contents: write   # dibutuhkan hanya untuk membuat Release saat push tag v*
 
 jobs:
   build:
@@ -27,22 +30,25 @@ jobs:
         with:
           gradle-version: 8.7
 
-      - name: Baca versi dari build.gradle.kts
-        id: ver
-        run: |
-          NAME=$(grep -m1 'versionName' app/build.gradle.kts | sed -E 's/.*"([^"]+)".*/\1/')
-          echo "name=$NAME" >> "$GITHUB_OUTPUT"
-
-      - name: Build APK debug
+      - name: Build debug APK
         run: gradle assembleDebug --no-daemon --stacktrace
 
-      - name: Ganti nama APK
+      - name: Beri nama APK sesuai versi
         run: |
-          mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk "dist/AnimePlanner-v${{ steps.ver.outputs.name }}.apk"
+          VER=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
+          mkdir -p out
+          cp app/build/outputs/apk/debug/app-debug.apk "out/AnimePlanner-v${VER}.apk"
+          echo "VER=${VER}" >> "$GITHUB_ENV"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: AnimePlanner-v${{ steps.ver.outputs.name }}-APK
-          path: dist/*.apk
+          name: AnimePlanner-v${{ env.VER }}-APK
+          path: out/*.apk
           if-no-files-found: error
+
+      # Push tag (mis. v3.1) -> APK otomatis terpasang di halaman Releases
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: out/*.apk
