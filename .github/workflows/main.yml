@@ -5,14 +5,9 @@ on:
   push:
     tags: ['v*']
     branches: ['**']
-  pull_request:
-
-concurrency:
-  group: build-${{ github.ref }}
-  cancel-in-progress: true
 
 permissions:
-  contents: write   # dibutuhkan hanya untuk membuat Release saat push tag v*
+  contents: write   # hanya dipakai kalau push tag v* (membuat Release)
 
 jobs:
   build:
@@ -31,23 +26,37 @@ jobs:
           gradle-version: 8.7
 
       - name: Build debug APK
-        run: gradle assembleDebug --no-daemon --stacktrace
-
-      - name: Beri nama APK sesuai versi
+        id: build
         run: |
-          VER=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
+          set -o pipefail
+          gradle assembleDebug --no-daemon --stacktrace 2>&1 | tee build.log
+
+      # Kalau gagal: tampilkan baris error langsung di halaman ringkasan run
+      - name: Ringkasan error
+        if: failure()
+        run: |
+          {
+            echo "## Error build"
+            echo '```'
+            grep -E "^e: |error:|FAILED|What went wrong|Execution failed|AAPT|Could not" -A2 build.log | head -60
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Siapkan APK
+        run: |
           mkdir -p out
-          cp app/build/outputs/apk/debug/app-debug.apk "out/AnimePlanner-v${VER}.apk"
+          APK=$(find app/build/outputs/apk/debug -name '*.apk' | head -n1)
+          VER=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts || echo dev)
+          cp "$APK" "out/AnimePlanner-v${VER}.apk"
           echo "VER=${VER}" >> "$GITHUB_ENV"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: AnimePlanner-v${{ env.VER }}-APK
+          name: AnimePlanner-APK
           path: out/*.apk
           if-no-files-found: error
 
-      # Push tag (mis. v3.1) -> APK otomatis terpasang di halaman Releases
-      - name: Publish release
+      - name: Publish release (hanya untuk tag v*)
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
