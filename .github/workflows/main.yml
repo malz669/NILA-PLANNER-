@@ -2,6 +2,11 @@ name: Build APK
 
 on:
   workflow_dispatch:
+    inputs:
+      zip:
+        description: 'Nama file zip yang mau dibuild (kosongkan = zip terbaru)'
+        required: false
+        default: ''
   push:
     tags: ['v*']
     branches: ['**']
@@ -27,26 +32,37 @@ jobs:
         with:
           gradle-version: 8.7
 
-      # Cari proyek: di repo langsung, atau di dalam file .zip yang diunggah ke repo
       - name: Cari folder proyek
         id: proj
+        env:
+          ZIP_INPUT: ${{ github.event.inputs.zip }}
         run: |
           find_proj() {
             find "$1" -maxdepth 4 \( -name 'settings.gradle.kts' -o -name 'settings.gradle' \) -not -path '*/.git/*' | head -n1
           }
+          try_zip() {
+            if unzip -l "$1" 2>/dev/null | grep -qE 'settings\.gradle(\.kts)?$'; then
+              echo "Memakai zip: $1"
+              rm -rf "$RUNNER_TEMP/src"; mkdir -p "$RUNNER_TEMP/src"
+              unzip -q -o "$1" -d "$RUNNER_TEMP/src"
+              F=$(find_proj "$RUNNER_TEMP/src")
+              return 0
+            fi
+            echo "Dilewati (bukan proyek): $1"
+            return 1
+          }
           F=$(find_proj .)
           if [ -z "$F" ]; then
-            echo "settings.gradle tidak ada di repo. Mencari file .zip berisi proyek..."
-            while read -r T Z; do
-              [ -z "$Z" ] && continue
-              if unzip -l "$Z" 2>/dev/null | grep -qE 'settings\.gradle(\.kts)?$'; then
-                echo "Memakai zip: $Z"
-                mkdir -p "$RUNNER_TEMP/src"
-                unzip -q -o "$Z" -d "$RUNNER_TEMP/src"
-                F=$(find_proj "$RUNNER_TEMP/src")
-                break
-              fi
-            done < <(find . -maxdepth 3 -name '*.zip' -not -path './.git/*' | while read -r z; do echo "$(git log -1 --format=%ct -- "$z" 2>/dev/null) $z"; done | sort -rn)
+            echo "settings.gradle tidak ada di repo. Mencari proyek di dalam file .zip..."
+            if [ -n "$ZIP_INPUT" ]; then
+              Z=$(find . -name "$ZIP_INPUT" -not -path './.git/*' | head -n1)
+              if [ -n "$Z" ]; then try_zip "$Z" || true; else echo "Zip '$ZIP_INPUT' tidak ketemu"; fi
+            else
+              while read -r T Z; do
+                [ -z "$Z" ] && continue
+                try_zip "$Z" && break
+              done < <(find . -maxdepth 3 -name '*.zip' -not -path './.git/*' | while read -r z; do echo "$(git log -1 --format=%ct -- "$z" 2>/dev/null) $z"; done | sort -rn)
+            fi
           fi
           if [ -z "$F" ]; then
             echo "::error::Proyek Gradle tidak ditemukan (bukan di repo, bukan di dalam .zip). Isi repo:"
